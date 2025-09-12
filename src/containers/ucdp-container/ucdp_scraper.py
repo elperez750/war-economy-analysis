@@ -1,47 +1,23 @@
-import requests, time, json
-import pandas as pd
-import os
-import io
-from datetime import datetime
-from azure.storage.blob import BlobServiceClient
+import requests, time
+from src.containers.utils.azure_utils import *
 
 START_YEAR = int(os.getenv("START_YEAR", '1989'))
 END_YEAR = int(os.getenv("END_YEAR", '1991'))
-AZURE_STORAGE_CONNECTION_STRING = os.getenv("AZURE_STORAGE_CONNECTION_STRING", None)
 
 
 
-def get_country_codes(connection_string):
-
-    print(f"This is the connection string {connection_string}")
-    blob_service_client = BlobServiceClient.from_connection_string(connection_string)
-
-    blob_client = blob_service_client.get_blob_client(
-        container='reference-data',
-        blob='gw_codes.csv'
-    )
-
-    blob_data = blob_client.download_blob()
-    df = pd.read_csv(io.BytesIO(blob_data.readall()))
-    gw_code_list = convert_csv_to_list(df)
-    return gw_code_list
-
-
-
-def convert_csv_to_list(df):
-    return list(df['StateNum'])
-
-
+# This function will basically get our country codes and call scrape country for all these countries
+# We will then create a dataframe, aggregate numbers and push this to azure as a blob
 def main():
     print(f"DEBUG: START_YEAR = {START_YEAR}")
     print(f"DEBUG: END_YEAR = {END_YEAR}")
     print(f"DEBUG: Date range will be {START_YEAR}-01-01 to {END_YEAR}-12-31")
 
-    GW_CODES = get_country_codes(AZURE_STORAGE_CONNECTION_STRING)
+    gw_codes = get_country_codes()
 
     all_events = []
 
-    for country in GW_CODES:
+    for country in gw_codes:
         print(f"\n=== Starting retrieval for country code: {country} ===")
         scrape_country(country, all_events)
 
@@ -49,14 +25,15 @@ def main():
     # Building the dataframe
     df = pd.DataFrame(all_events)
     agg = cast_and_aggregate(df)
-    save_to_blobs(df, agg)
+    blob_name = generate_blob_filename("ucdp", START_YEAR, END_YEAR)
+    upload_to_blob(agg ,blob_name, "ucdp-data")
 
 
-
+# This is the actual logic of what fields will be scraped for each country
 def scrape_country(country, all_events):
-    BASE_URL = "https://ucdpapi.pcr.uu.se/api/gedevents/25.1"
+    base_url = "https://ucdpapi.pcr.uu.se/api/gedevents/25.1"
 
-
+    # Start year and end year dynamically set
     params = {
         "Country": country,
         "StartDate": f"{START_YEAR}-01-01",
@@ -64,7 +41,7 @@ def scrape_country(country, all_events):
         "pagesize": 1000
     }
 
-    url = BASE_URL
+    url = base_url
 
     while True:
         try:
@@ -93,10 +70,7 @@ def scrape_country(country, all_events):
     print(f"Total events retrieved: {len(all_events)}")
 
 
-
-
-
-
+# We will aggregate multiple fields for each country based on year
 def cast_and_aggregate(df):
 
     # Parse dates & cast numerics safely
@@ -125,33 +99,6 @@ def cast_and_aggregate(df):
 
     return agg
 
-
-def save_to_blobs(df_raw, df_agg):
-    blob_service = BlobServiceClient.from_connection_string(AZURE_STORAGE_CONNECTION_STRING)
-
-    # Save raw data
-    raw_buffer = io.BytesIO()
-    df_raw.to_parquet(raw_buffer, index=False)
-    raw_buffer.seek(0)
-
-    blob_client = blob_service.get_blob_client(
-        container="test-data",
-        blob=f"raw/events_{datetime.now().strftime('%Y%m%d_%H%M%S')}.parquet"
-    )
-    blob_client.upload_blob(raw_buffer.getvalue(), overwrite=True)
-    print("✅ Raw data saved to blob storage")
-
-    # Save aggregated data
-    agg_buffer = io.BytesIO()
-    df_agg.to_parquet(agg_buffer, index=False)
-    agg_buffer.seek(0)
-
-    blob_client = blob_service.get_blob_client(
-        container="test-data",
-        blob=f"processed/aggregated_{datetime.now().strftime('%Y%m%d_%H%M%S')}.parquet"
-    )
-    blob_client.upload_blob(agg_buffer.getvalue(), overwrite=True)
-    print("✅ Aggregated data saved to blob storage")
 
 
 if __name__ == "__main__":

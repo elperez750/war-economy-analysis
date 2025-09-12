@@ -2,8 +2,8 @@ import requests
 import pandas as pd
 import os
 import country_converter as coco
-import io
-from azure.storage.blob import BlobServiceClient
+from src.containers.utils.azure_utils import upload_to_blob, generate_blob_filename
+
 
 BASE = "https://api.worldbank.org/v2/country/{country}/indicator/{indicator}"
 
@@ -47,7 +47,7 @@ def merge_indicators(dataframes):
 
 
 def human_readable(num):
-    num = float(num)  # make sure it’s numeric
+    num = float(num)  # make sure it's numeric
     if num >= 1_000_000_000_000:   # Trillions
         return f"{num/1_000_000_000_000:.1f} T"
     elif num >= 1_000_000_000:     # Billions
@@ -64,7 +64,6 @@ def get_wb_code(full_country):
         return coco.convert(full_country, to='ISO3')
     except:
         return None
-
 
 
 def worldbank_api_request(wb_code, indicator_code, start_year, end_year):
@@ -125,66 +124,31 @@ def fetch_country_data(country_name, start_year, end_year):
 
 
 
+def main():
+    """Main execution function"""
+    frames = [fetch_country_data(c, START_YEAR, END_YEAR) for c in COUNTRIES]
 
-# Azure storage related functions
-def upload_to_blob(df, blob_name, container_name="worldbank-data"):
-    # Get connection string
-    connection_string = os.getenv('AZURE_STORAGE_CONNECTION_STRING')
-    if not connection_string:
-        print("No Azure storage connection string found")
-        return False
+    # Filter out empty DataFrames
+    frames = [f for f in frames if not f.empty]
 
-    try:
-        blob_service_client = BlobServiceClient.from_connection_string(connection_string)
+    if frames:
+        df = pd.concat(frames).sort_values(["year"]).reset_index(drop=True)
 
-        # Convert DataFrame to Parquet in memory
-        parquet_buffer = io.BytesIO()
-        df.to_parquet(parquet_buffer, index=False)
-        parquet_buffer.seek(0)
+        print(f"Processed {len(df)} rows for {len(frames)} countries")
+        print(df.head(30))
 
-        # Upload to blob
-        blob_client = blob_service_client.get_blob_client(
-            container=container_name,
-            blob=f"processed/{blob_name}"
-        )
+        # Upload to Azure Blob Storage
+        blob_filename = generate_blob_filename("worldbank", START_YEAR, END_YEAR)
+        success = upload_to_blob(df, blob_filename, "worldbank-data")
 
-        blob_client.upload_blob(parquet_buffer.getvalue(), overwrite=True)
-        print(f"Successfully uploaded {blob_name} to {container_name}")
-        return True
+        if success:
+            print(f"Data successfully saved to blob storage as {blob_filename}")
+        else:
+            print("Failed to save to blob storage")
 
-    except Exception as e:
-        print(f"Failed to upload to blob storage: {e}")
-        return False
-
-
-def generate_blob_filename(start_year, end_year):
-    """Generate standardized filename for blob storage"""
-    return f"worldbank/worldbank_data_{start_year}_{end_year}.parquet"
-
-
-# Replace the end of your script (after the RUN comment) with this:
-# ---------------- RUN ----------------
-frames = [fetch_country_data(c, START_YEAR, END_YEAR) for c in COUNTRIES]
-
-# Filter out empty DataFrames
-frames = [f for f in frames if not f.empty]
-
-if frames:
-    df = pd.concat(frames).sort_values(["year"]).reset_index(drop=True)
-
-    print(f"Processed {len(df)} rows for {len(frames)} countries")
-    print(df.head(30))
-
-    # Upload to Azure Blob Storage
-    blob_filename = generate_blob_filename(START_YEAR, END_YEAR)
-    success = upload_to_blob(df, blob_filename)
-
-    if success:
-        print(f"Data successfully saved to blob storage as {blob_filename}")
     else:
-        print("Failed to save to blob storage")
-
-else:
-    print("No data found for any countries")
+        print("No data found for any countries")
 
 
+if __name__ == "__main__":
+    main()
