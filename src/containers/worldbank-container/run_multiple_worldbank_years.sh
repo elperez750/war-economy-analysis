@@ -1,0 +1,91 @@
+#!/bin/bash
+
+# Script to run World Bank containers for different year ranges
+# Each container will handle a specific year range
+
+echo "Starting World Bank data collection for multiple years..."
+
+# Define your year ranges (you can modify these)
+# Format: "container-name start-year end-year"
+YEAR_RANGES=(
+
+    "worldbank-2008-2013 2008 2013"
+    "worldbank-2014-2019 2014 2019"
+    "worldbank-2020-2023 2020 2023"
+)
+
+# Array to store container names for cleanup
+CREATED_CONTAINERS=()
+
+# Loop through each year range and create containers
+for range in "${YEAR_RANGES[@]}"; do
+    # Split the range into parts
+    read -r container_name start_year end_year <<< "$range"
+
+    echo "Creating container: $container_name (Years $start_year-$end_year)"
+
+    az container create \
+        --resource-group war-economy-rg \
+        --name $container_name \
+        --image elliottregistry.azurecr.io/worldbank-scraper:v1 \
+        --registry-login-server elliottregistry.azurecr.io \
+        --registry-username elliottregistry \
+        --registry-password  \
+        --environment-variables START_YEAR=$start_year END_YEAR=$end_year \
+        AZURE_STORAGE_CONNECTION_STRING= \
+        --restart-policy Never \
+        --os-type Linux \
+        --cpu 1 \
+        --memory 2
+
+    if [ $? -eq 0 ]; then
+        echo "$container_name created successfully!"
+        CREATED_CONTAINERS+=($container_name)
+    else
+        echo "Failed to create $container_name"
+    fi
+
+    echo "---"
+done
+
+echo "All containers have been created!"
+echo "Waiting for all containers to complete..."
+
+# Wait for all containers to complete
+for container in "${CREATED_CONTAINERS[@]}"; do
+    echo "Waiting for $container to complete..."
+
+    while true; do
+        status=$(az container show --resource-group war-economy-rg --name $container --query "instanceView.state" --output tsv 2>/dev/null)
+
+        if [ "$status" == "Succeeded" ] || [ "$status" == "Failed" ] || [ "$status" == "Terminated" ]; then
+            echo "$container completed with status: $status"
+            break
+        else
+            echo "$container status: $status (waiting 30 seconds...)"
+            sleep 30
+        fi
+    done
+done
+
+echo ""
+echo "Cleaning up completed containers..."
+
+# Clean up all created containers
+for container in "${CREATED_CONTAINERS[@]}"; do
+    echo "Deleting container: $container"
+    az container delete --resource-group war-economy-rg --name $container --yes
+
+    if [ $? -eq 0 ]; then
+        echo "$container deleted successfully"
+    else
+        echo "Failed to delete $container"
+    fi
+done
+
+echo ""
+echo "All done! World Bank data collected and containers cleaned up!"
+echo ""
+echo "Your data should now be in Azure Blob Storage in the 'worldbank-data' container"
+echo "Check your data:"
+echo "az storage blob list --account-name wareconomydata --container-name worldbank-data --output table"

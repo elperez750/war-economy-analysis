@@ -77,7 +77,5 @@ def main():
     upload_to_blob(df, filename, "unhcr-data")
 
 
-
-
 if __name__ == '__main__':
     main()

@@ -137,7 +137,7 @@ celerybeat.pid
 *.sage.py
 
 # Environments
-src/containers/ucdp-container/.env
+src/.env
 .envrc
 .venv
 env/

@@ -16,7 +16,7 @@ def main():
     gw_codes = get_country_codes()
 
     all_events = []
-
+    print(gw_codes[:5])
     for country in gw_codes:
         print(f"\n=== Starting retrieval for country code: {country} ===")
         scrape_country(country, all_events)

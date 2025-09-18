@@ -41,7 +41,7 @@ def generate_blob_filename(source, start_year, end_year, data_type="data"):
 
 
 def convert_csv_to_list(df):
-    return df['StateAb'].tolist()
+    return df['StateNum'].tolist()
 
 
 def get_country_codes():
