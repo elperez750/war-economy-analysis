@@ -8,7 +8,9 @@ echo "Starting World Bank data collection for multiple years..."
 # Define your year ranges (you can modify these)
 # Format: "container-name start-year end-year"
 YEAR_RANGES=(
-
+    "worldbank-1990-1995 1990 1995"
+    "worldbank-1996-2001 1996 2001"
+    "worldbank-2002-2007 2002 2007"
     "worldbank-2008-2013 2008 2013"
     "worldbank-2014-2019 2014 2019"
     "worldbank-2020-2023 2020 2023"
